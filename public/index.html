@@ -1,1 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VoiceRoulette — 90-second voice calls with strangers</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#050505">
+<meta name="description" content="Talk to a random stranger for 90 seconds. No accounts, no video, no recordings.">
+<style>
+:root{--bg:#050505;--em:#10B981;--rd:#EF4444;--c:#10B981;--cg:rgba(16,185,129,.45);--ink:#e8f5ee;--mute:#6c8479;--line:rgba(255,255,255,.09);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+body.red{--c:#EF4444;--cg:rgba(239,68,68,.5)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+button{touch-action:manipulation;-webkit-user-select:none;user-select:none;font:inherit;cursor:pointer}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px}
+.brand{font-family:var(--mono);font-weight:800;letter-spacing:.14em;font-size:14px}
+.brand b{color:var(--em)}
+.pill{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;
+  border:1px solid rgba(16,185,129,.35);color:#b8f3d9;border-radius:999px;padding:7px 13px;background:rgba(16,185,129,.07)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--em);box-shadow:0 0 10px var(--em);animation:bl 1.6s infinite}
+@keyframes bl{50%{opacity:.35}}
+main{flex:1;position:relative;min-height:0}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;text-align:center}
+.screen[hidden]{display:none}
+h1{margin:0;font-size:clamp(30px,8vw,46px);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+h1 span{color:var(--em)}
+p.sub{margin:0;color:var(--mute);font-size:15px;line-height:1.5;max-width:360px}
+.btn{border:1px solid var(--line);background:#0c0c0c;color:var(--ink);padding:15px 22px;border-radius:14px;font-weight:700;font-size:15px;min-width:110px}
+.btn:active{transform:scale(.96)}
+.btn.go{background:var(--em);color:#02140c;border-color:transparent;font-size:19px;padding:18px 42px;letter-spacing:.06em;
+  box-shadow:0 0 34px rgba(16,185,129,.4);font-family:var(--mono)}
+.btn.red{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.55);color:#ffb4b4}
+.btn.em{border-color:rgba(16,185,129,.5);color:#b8f3d9;background:rgba(16,185,129,.08)}
+.btn.on{background:rgba(255,255,255,.1)}
+.hint{font-size:12px;color:var(--mute);max-width:340px;line-height:1.5}
+.spin{width:54px;height:54px;border-radius:50%;border:3px solid rgba(16,185,129,.18);border-top-color:var(--em);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* call */
+.ringwrap{position:relative;width:min(78vw,300px);aspect-ratio:1}
+#ring{position:absolute;inset:0;width:100%;height:100%}
+#timer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--mono);
+  font-weight:800;font-size:clamp(46px,15vw,68px);color:var(--c);text-shadow:0 0 28px var(--cg);transition:color .3s}
+#badge{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);font-family:var(--mono);font-size:10px;letter-spacing:.2em;
+  color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:3px 9px;opacity:0;transition:opacity .4s}
+#badge.show{opacity:1}
+#wave{width:min(86vw,360px);height:54px}
+#callmsg{min-height:20px;font-size:13px;color:var(--mute)}
+#flash{position:absolute;left:0;right:0;top:20%;font-family:var(--mono);font-weight:800;font-size:clamp(22px,7vw,32px);
+  color:var(--em);letter-spacing:.1em;opacity:0;transform:scale(.9);pointer-events:none;text-shadow:0 0 24px rgba(16,185,129,.7)}
+#flash.go{animation:fl 1.9s ease-out}
+@keyframes fl{0%{opacity:0;transform:scale(.8)}15%{opacity:1;transform:scale(1.05)}80%{opacity:1}100%{opacity:0;transform:scale(1)}}
+#extend{font-family:var(--mono);font-weight:800;letter-spacing:.1em;border-radius:14px;padding:15px 30px;font-size:17px;
+  background:var(--em);color:#02140c;border:0;box-shadow:0 0 30px rgba(16,185,129,.45);
+  opacity:0;transform:translateY(34px);pointer-events:none;transition:.4s cubic-bezier(.2,.9,.3,1.2)}
+#extend.show{opacity:1;transform:none;pointer-events:auto}
+#extend[disabled]{opacity:.65;box-shadow:none}
+.controls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+/* receipt */
+.card{width:min(92vw,360px);background:#000;border:1px solid rgba(16,185,129,.35);border-radius:20px;padding:26px 22px;
+  box-shadow:0 0 60px rgba(16,185,129,.12);font-family:var(--mono)}
+.card .tag{color:var(--em);font-weight:800;letter-spacing:.12em;font-size:15px}
+.card .dur{font-size:54px;font-weight:800;margin:14px 0 6px}
+.card .who{color:var(--mute);font-size:13px;letter-spacing:.1em}
+.card .site{margin-top:18px;padding-top:14px;border-top:1px dashed var(--line);color:#4f6a5e;font-size:11px;letter-spacing:.18em}
+.row{display:flex;gap:10px;width:min(92vw,360px)}
+.row .btn{flex:1}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 62px);transform:translate(-50%,-12px);background:#0b1510;
+  border:1px solid rgba(16,185,129,.4);color:#b8f3d9;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;
+  transition:.25s;z-index:20;max-width:88vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.warn{border-color:rgba(239,68,68,.5)!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">VOICE<b>ROULETTE</b></div>
+    <div class="pill" id="pill"><i></i><span id="onlineTxt">… ONLINE</span></div>
+  </header>
+  <main>
+    <section id="s-idle" class="screen">
+      <h1>Talk to a<br><span>stranger.</span></h1>
+      <p class="sub">90 seconds. Voice only. No accounts, no video, no recordings. If you both want more, extend.</p>
+      <button class="btn go" id="start">START</button>
+      <div class="hint">18+ only. Be kind. Audio travels peer-to-peer and is never recorded.</div>
+    </section>
 
+    <section id="s-queue" class="screen" hidden>
+      <div class="spin"></div>
+      <h1 style="font-size:26px">Finding a stranger…</h1>
+      <p class="sub" id="queueMsg">Matching happens the instant someone else is waiting.</p>
+      <button class="btn" id="cancel">Cancel</button>
+    </section>
+
+    <section id="s-call" class="screen" hidden>
+      <div id="flash">EXTENDED +2:00</div>
+      <div class="ringwrap"><canvas id="ring"></canvas><div id="timer">01:30</div><div id="badge"></div></div>
+      <canvas id="wave"></canvas>
+      <div id="callmsg"></div>
+      <button id="extend">+2 MIN</button>
+      <div class="controls">
+        <button class="btn em" id="mute">Mute</button>
+        <button class="btn red" id="skip">Skip</button>
+        <button class="btn red" id="end">End</button>
+      </div>
+      <div class="row" id="retryRow" hidden><button class="btn go" id="retry" style="font-size:16px;padding:15px 20px;flex:1">Try Again</button></div>
+    </section>
+
+    <section id="s-ended" class="screen" hidden>
+      <div class="card" id="card">
+        <div class="tag" id="cTag">SURVIVED 90 SECONDS</div>
+        <div class="dur" id="cDur">01:30</div>
+        <div class="who" id="cWho">Stranger #0000</div>
+        <div class="site" id="cSite">VOICEROULETTE</div>
+      </div>
+      <div class="row">
+        <button class="btn em" id="share">Share on X</button>
+        <button class="btn go" id="next" style="font-size:15px;padding:15px 10px;letter-spacing:.02em">Next Stranger</button>
+      </div>
+    </section>
+
+    <section id="s-inapp" class="screen" hidden>
+      <div class="card warn">
+        <div class="tag" style="color:var(--rd)">MIC BLOCKED</div>
+        <p class="sub" style="margin:14px auto 0;color:#c9d8d0">This in-app browser won’t allow microphone access. Open VoiceRoulette in your real browser to talk.</p>
+        <p class="sub" id="inappHow" style="margin:10px auto 0;font-size:13px"></p>
+      </div>
+      <div class="row">
+        <button class="btn go" id="openExt" style="font-size:15px;padding:15px 8px">Open in Chrome / Safari</button>
+        <button class="btn em" id="copyLink">Copy Link</button>
+      </div>
+      <button class="btn" id="inappBack">Back</button>
+    </section>
+  </main>
+</div>
+<audio id="remoteAudio" autoplay playsinline></audio>
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const CALL_MS = 90000, EXT_MS = 120000, MIN_SHARE_MS = 30000;
+const UA = navigator.userAgent;
+const IN_APP = /Twitter|FBAN|FBAV|Instagram|\bX\/\d/.test(UA);
+const IS_ANDROID = /Android/i.test(UA), IS_IOS = /iPhone|iPad|iPod/i.test(UA);
+const FALLBACK_ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+
+/* ───────── client id (per tab) ───────── */
+function uuid(){
+  if(crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
+}
+const cid = (() => {
+  try{ let v = sessionStorage.getItem('vr_cid'); if(!v){ v = uuid(); sessionStorage.setItem('vr_cid', v); } return v; }
+  catch{ return uuid(); }
+})();
+
+/* ───────── state ───────── */
+let phase = 'idle';       // idle | queue | connecting | live | ended | inapp
+let room = null;          // {id, partner, initiator}
+let pc = null, dc = null, peerReady = null, chain = Promise.resolve();
+let pendingIce = [], localStream = null, muted = false, lastPartner = '';
+let callStart = 0, endAt = 0, extMine = false, extTheirs = false, extCount = 0, grace = 0, ending = false;
+let stuck = { a: null, b: null };
+let actx = null, localAn = null, remoteAn = null, lvR = 0, lvL = 0;
+let iceCache = null, iceAt = 0, result = null;
+
+const audio = $('remoteAudio');
+const screens = ['idle','queue','call','ended','inapp'];
+function show(name){ screens.forEach(s => { $('s-' + s).hidden = s !== name; }); }
+let toastT;
+function toast(t, ms = 2600){ const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms); }
+const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+
+/* ───────── API ───────── */
+async function api(action, extra){
+  const r = await fetch('/api/signal', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({ action, clientId: cid, ...(extra || {}) })
+  });
+  const j = await r.json().catch(() => ({}));
+  if(typeof j.online === 'number') setOnline(j.online);
+  if(!r.ok) throw new Error(j.error || 'api ' + r.status);
+  return j;
+}
+function setOnline(n){ $('onlineTxt').textContent = n.toLocaleString() + ' ONLINE'; }
+
+/* ───────── ICE servers (prefetched) ───────── */
+function getIce(){
+  if(!iceCache || Date.now() - iceAt > 600000){
+    iceAt = Date.now();
+    iceCache = fetch('/api/ice-servers', { cache: 'no-store' }).then(r => r.json())
+      .then(j => (j.iceServers && j.iceServers.length ? j.iceServers : FALLBACK_ICE)).catch(() => FALLBACK_ICE);
+  }
+  return iceCache;
+}
+getIce();
+
+/* ───────── audio / analysers ───────── */
+function ctx(){
+  if(!actx){ const AC = window.AudioContext || window.webkitAudioContext; actx = new AC(); }
+  if(actx.state !== 'running') actx.resume().catch(() => {});
+  return actx;
+}
+function mkAn(stream){
+  const c = ctx(), a = c.createAnalyser(); a.fftSize = 512; a.smoothingTimeConstant = .5;
+  const s = c.createMediaStreamSource(stream); s.connect(a); a.src = s; a.buf = new Uint8Array(a.fftSize); return a;
+}
+function killAn(a){ if(a){ try{ a.src.disconnect(); }catch{} } }
+function level(an){
+  if(!an) return 0; an.getByteTimeDomainData(an.buf); let s = 0;
+  for(let i = 0; i < an.buf.length; i++){ const x = (an.buf[i] - 128) / 128; s += x * x; }
+  return Math.min(1, Math.sqrt(s / an.buf.length) * 3.5);
+}
+
+/* ───────── polling loop ───────── */
+async function pollLoop(){
+  for(;;){
+    try{
+      if(phase === 'queue' || phase === 'connecting' || phase === 'live'){
+        const j = await api('poll', { roomId: room ? room.id : undefined });
+        handlePoll(j);
+      } else {
+        await api('heartbeat');
+      }
+    }catch{ /* keep trying */ }
+    const connected = pc && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed');
+    await sleep(phase === 'queue' || (phase === 'connecting') || (phase === 'live' && !connected) ? 800 : 3000);
+  }
+}
+function handlePoll(j){
+  if(j.match && phase === 'queue' && !room) startMatch(j.match);
+  (j.messages || []).forEach(m => { chain = chain.then(() => processSignal(m)).catch(() => {}); });
+}
+
+/* ───────── queue / match ───────── */
+async function enqueue(partnerId){
+  if(partnerId !== undefined) lastPartner = partnerId || '';
+  resetCallState(); phase = 'queue'; show('queue');
+  $('queueMsg').textContent = 'Matching happens the instant someone else is waiting.';
+  try{
+    const j = await api('join', { lastPartnerId: lastPartner });
+    if(phase === 'queue' && j.matched) startMatch({ roomId: j.roomId, partnerId: j.partnerId, initiator: j.initiator });
+  }catch{ toast('Connection problem. Retrying…'); }
+}
+function startMatch(m){
+  room = { id: m.roomId, partner: m.partnerId, initiator: !!m.initiator };
+  phase = 'connecting'; ending = false; pendingIce = [];
+  show('call'); $('timer').textContent = fmt(CALL_MS / 1000); document.body.classList.remove('red');
+  $('callmsg').textContent = 'Connecting to Stranger…'; $('badge').classList.remove('show');
+  $('retryRow').hidden = true; $('extend').classList.remove('show');
+  peerReady = setupPeer(); chain = Promise.resolve(); armStuck();
+  peerReady.then(() => { if(room && room.initiator) makeOffer(false); }).catch(() => {});
+}
+
+/* ───────── WebRTC ───────── */
+async function setupPeer(){
+  const ice = await getIce();
+  const mine = new RTCPeerConnection({ iceServers: ice, bundlePolicy: 'max-bundle' });
+  pc = mine;
+  localStream.getTracks().forEach(t => mine.addTrack(t, localStream));
+  mine.onicecandidate = e => { if(e.candidate && pc === mine) sendSig({ type: 'ice', candidate: e.candidate.toJSON() }); };   // trickle ICE
+  mine.ontrack = e => {
+    const stream = e.streams[0] || new MediaStream([e.track]);
+    audio.srcObject = stream;
+    audio.play().catch(() => { $('callmsg').textContent = 'Tap anywhere to hear the stranger'; });
+    killAn(remoteAn); remoteAn = mkAn(stream);
+  };
+  mine.ondatachannel = e => wireDC(e.channel);
+  mine.oniceconnectionstatechange = () => { if(pc === mine) onIce(); };
+  if(room && room.initiator) wireDC(mine.createDataChannel('ctl'));
+}
+function wireDC(ch){
+  dc = ch;
+  ch.onmessage = e => { try{ onCtl(JSON.parse(e.data)); }catch{} };
+}
+async function makeOffer(iceRestart){
+  try{
+    await peerReady;
+    const o = await pc.createOffer({ iceRestart: !!iceRestart });
+    await pc.setLocalDescription(o);
+    sendSig({ type: 'offer', sdp: pc.localDescription.sdp });
+  }catch{}
+}
+function sendSig(msg){
+  if(!room) return;
+  api('signal', { to: room.partner, roomId: room.id, msg }).catch(() => {});
+}
+function sendCtl(msg){
+  if(dc && dc.readyState === 'open'){ try{ dc.send(JSON.stringify(msg)); return; }catch{} }
+  sendSig(msg);
+}
+async function flushIce(){
+  const list = pendingIce; pendingIce = [];
+  for(const c of list){ try{ await pc.addIceCandidate(c); }catch{} }
+}
+async function processSignal(m){
+  if(!room || m.roomId !== room.id || m.from !== room.partner) return;
+  if(m.type === 'extend' || m.type === 'end'){ onCtl(m); return; }
+  await peerReady;
+  try{
+    if(m.type === 'offer'){
+      await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp }); await flushIce();
+      const a = await pc.createAnswer(); await pc.setLocalDescription(a);
+      sendSig({ type: 'answer', sdp: pc.localDescription.sdp });
+    } else if(m.type === 'answer'){
+      await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); await flushIce();
+    } else if(m.type === 'ice' && m.candidate){
+      if(pc.remoteDescription) await pc.addIceCandidate(m.candidate).catch(() => {});
+      else pendingIce.push(m.candidate);
+    }
+  }catch{}
+}
+function onCtl(m){
+  if(!room) return;
+  if(m.type === 'extend'){ extTheirs = true; updateExtendBtn(); checkExt(); }
+  else if(m.type === 'end'){ remoteEnded(m.reason); }
+}
+
+/* connection watchdog: restartIce after 6s stuck, give up at 10s */
+function onIce(){
+  const st = pc.iceConnectionState;
+  if(st === 'connected' || st === 'completed'){ clearStuck(); if(phase === 'connecting') goLive(); }
+  else if(st === 'failed'){ clearStuck(); stuck.a = setTimeout(() => { stuck.a = null; doRestart(); }, 0); armGive(); }
+  else if(st === 'checking' || st === 'disconnected'){ armStuck(); }
+}
+function armStuck(){
+  if(stuck.a) return;
+  stuck.a = setTimeout(() => { stuck.a = null; doRestart(); armGive(); }, 6000);
+}
+function armGive(){ if(!stuck.b) stuck.b = setTimeout(() => { stuck.b = null; giveUp(); }, 4000); }
+function clearStuck(){ clearTimeout(stuck.a); clearTimeout(stuck.b); stuck.a = stuck.b = null; }
+function doRestart(){
+  if(!pc || (phase !== 'connecting' && phase !== 'live')) return;
+  try{ pc.restartIce(); }catch{}
+  if(room && room.initiator) makeOffer(true);
+}
+function giveUp(){
+  if(phase === 'connecting'){
+    $('callmsg').textContent = 'Couldn’t connect. This can happen on strict networks.';
+    $('retryRow').hidden = false;
+  } else if(phase === 'live'){
+    endCall('lost', false);
+  }
+}
+
+/* ───────── live call ───────── */
+function goLive(){
+  phase = 'live'; callStart = Date.now(); endAt = callStart + CALL_MS;
+  extMine = extTheirs = false; extCount = 0; grace = 0;
+  $('callmsg').textContent = 'Live. Say hi.'; $('retryRow').hidden = true;
+  if(localStream && !localAn) localAn = mkAn(localStream);
+  if(navigator.vibrate) try{ navigator.vibrate(50); }catch{}
+  setTimeout(detectRoute, 1200);
+}
+async function detectRoute(){
+  if(!pc || phase !== 'live') return;
+  try{
+    const stats = await pc.getStats(); let pairId = null; const by = {};
+    stats.forEach(r => { by[r.id] = r; if(r.type === 'transport' && r.selectedCandidatePairId) pairId = r.selectedCandidatePairId; });
+    let pair = pairId ? by[pairId] : null;
+    if(!pair) stats.forEach(r => { if(r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) pair = r; });
+    if(!pair) return;
+    const l = by[pair.localCandidateId], r = by[pair.remoteCandidateId];
+    const relay = (l && l.candidateType === 'relay') || (r && r.candidateType === 'relay');
+    const b = $('badge'); b.textContent = relay ? 'RELAY' : 'P2P'; b.classList.add('show');
+  }catch{}
+}
+function updateExtendBtn(){
+  const b = $('extend');
+  if(extMine){ b.disabled = true; b.textContent = 'WAITING FOR STRANGER…'; }
+  else { b.disabled = false; b.textContent = extTheirs ? '+2 MIN · STRANGER IS IN' : '+2 MIN'; }
+}
+function checkExt(){
+  if(extMine && extTheirs && phase === 'live'){
+    endAt += EXT_MS; extCount++; extMine = extTheirs = false; grace = 0;
+    document.body.classList.remove('red'); $('extend').classList.remove('show'); updateExtendBtn();
+    const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+    if(navigator.vibrate) try{ navigator.vibrate([40, 40, 40]); }catch{}
+  }
+}
+$('extend').onclick = () => { if(extMine || phase !== 'live') return; extMine = true; sendCtl({ type: 'extend' }); updateExtendBtn(); checkExt(); };
+
+setInterval(() => {
+  if(phase !== 'live') return;
+  const remain = endAt - Date.now(), secs = Math.max(0, Math.ceil(remain / 1000));
+  $('timer').textContent = fmt(secs);
+  document.body.classList.toggle('red', secs <= 15);
+  const eb = $('extend');
+  if(secs <= 10 && secs > 0){ if(!eb.classList.contains('show')){ updateExtendBtn(); eb.classList.add('show'); } }
+  else eb.classList.remove('show');
+  if(remain <= 0){
+    if(extMine && !extTheirs){ if(!grace) grace = Date.now() + 1200; if(Date.now() < grace) return; }
+    endCall('time', false);
+  }
+}, 100);
+
+/* ───────── ending ───────── */
+function resetCallState(){
+  clearStuck();
+  try{ dc && dc.close(); }catch{} dc = null;
+  try{ pc && (pc.onicecandidate = pc.ontrack = pc.oniceconnectionstatechange = null, pc.close()); }catch{} pc = null;
+  killAn(remoteAn); remoteAn = null; audio.srcObject = null;
+  room = null; pendingIce = []; extMine = extTheirs = false; extCount = extCount || 0; grace = 0;
+  document.body.classList.remove('red');
+}
+function sid(id){ return 'Stranger #' + (1000 + (parseInt((id || '0000').replace(/-/g, '').slice(0, 6), 16) % 9000)); }
+
+function endCall(reason, notify){
+  if(ending || (phase !== 'live' && phase !== 'connecting')) return;
+  ending = true;
+  const dur = phase === 'live' ? Date.now() - callStart : 0, partner = room ? room.partner : '', ext = extCount;
+  if(notify && room){
+    const msg = { type: 'end', reason: reason === 'skip' ? 'skip' : 'end' };
+    if(dc && dc.readyState === 'open'){ try{ dc.send(JSON.stringify(msg)); }catch{} }
+    sendSig(msg);
+  }
+  const wasLive = phase === 'live';
+  setTimeout(() => {}, 0);
+  finishCall({ reason, dur, partner, ext, wasLive });
+}
+function remoteEnded(reason){
+  if(ending || (phase !== 'live' && phase !== 'connecting')) return;
+  ending = true;
+  const dur = phase === 'live' ? Date.now() - callStart : 0, partner = room ? room.partner : '', ext = extCount;
+  finishCall({ reason: 'remote', dur, partner, ext, wasLive: phase === 'live' });
+}
+function finishCall(o){
+  const keep = o.partner;
+  setTimeout(resetCallState, 250);   // give the 'end' message a moment to leave
+  const natural = o.reason === 'time';
+  if(natural || o.dur >= MIN_SHARE_MS){
+    result = { dur: o.dur, ext: o.ext, natural, partner: keep };
+    lastPartner = keep; showEnded(); return;
+  }
+  if(o.reason === 'end'){ phase = 'idle'; show('idle'); return; }
+  if(o.reason === 'lost'){ toast('Connection lost.'); phase = 'idle'; show('idle'); return; }
+  if(o.reason === 'remote') toast('The stranger left. Finding someone new…');
+  setTimeout(() => enqueue(keep), 300);
+}
+function showEnded(){
+  phase = 'ended';
+  const r = result, secs = Math.round(r.dur / 1000);
+  let tag;
+  if(r.ext > 0) tag = `EXTENDED ×${r.ext} — ${fmt(secs)}`;
+  else if(r.natural) tag = 'SURVIVED 90 SECONDS';
+  else tag = `ENDED — ${fmt(secs)}`;
+  $('cTag').textContent = tag; $('cDur').textContent = fmt(secs); $('cWho').textContent = sid(r.partner);
+  $('cSite').textContent = location.host.toUpperCase();
+  show('ended');
+}
+$('share').onclick = () => {
+  if(!result) return;
+  const secs = Math.round(result.dur / 1000);
+  const text = `I just talked to ${sid(result.partner)} for ${fmt(secs)} on VoiceRoulette. Can you survive 90 seconds with a stranger?`;
+  window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(location.origin), '_blank', 'noopener');
+};
+$('next').onclick = () => enqueue(result ? result.partner : '');
+
+/* ───────── controls ───────── */
+$('mute').onclick = () => {
+  muted = !muted; if(localStream) localStream.getAudioTracks().forEach(t => t.enabled = !muted);
+  $('mute').textContent = muted ? 'Unmute' : 'Mute'; $('mute').classList.toggle('on', muted);
+};
+$('skip').onclick = () => endCall('skip', true);
+$('end').onclick = () => endCall('end', true);
+$('retry').onclick = () => {
+  const p = room ? room.partner : '';
+  if(room) sendSig({ type: 'end', reason: 'skip' });
+  ending = true; resetCallState(); ending = false; enqueue(p);
+};
+$('cancel').onclick = () => { api('cancel').catch(() => {}); phase = 'idle'; show('idle'); };
+document.addEventListener('click', () => { if(audio.srcObject && audio.paused) audio.play().catch(() => {}); ctx(); });
+
+/* ───────── START ───────── */
+$('start').onclick = async () => {
+  audio.play().catch(() => {});      // unlock inside the user gesture
+  ctx();
+  if(!localStream){
+    try{
+      if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nomedia');
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    }catch(e){
+      if(IN_APP || !navigator.mediaDevices){ showInApp(); }
+      else toast(e && e.name === 'NotFoundError' ? 'No microphone found.' : 'Microphone blocked. Allow it in your browser’s site settings, then tap START again.', 4200);
+      return;
+    }
+    localAn = mkAn(localStream);
+  }
+  lastPartner = '';
+  enqueue();
+};
+
+/* ───────── in-app browser card ───────── */
+function showInApp(){
+  phase = 'inapp';
+  $('inappHow').textContent = IS_IOS
+    ? 'On iPhone: tap the Share or ••• menu, then choose “Open in Safari”. Or copy the link and paste it into Safari.'
+    : IS_ANDROID ? 'Tap the button below to jump to Chrome, or copy the link and paste it into your browser.'
+    : 'Copy the link and paste it into Chrome, Safari or Edge.';
+  show('inapp');
+}
+$('openExt').onclick = () => {
+  if(IS_ANDROID){
+    location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
+  } else {
+    window.open(location.href, '_blank');
+    toast(IS_IOS ? 'Tap Share or ••• then “Open in Safari”.' : 'Copy the link and open it in your browser.', 4200);
+  }
+};
+$('copyLink').onclick = async () => {
+  try{ await navigator.clipboard.writeText(location.href); }
+  catch{ const t = document.createElement('textarea'); t.value = location.href; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); }catch{} t.remove(); }
+  toast('Copied!');
+};
+$('inappBack').onclick = () => { phase = 'idle'; show('idle'); };
+
+/* ───────── visuals: pulsing ring + waveform ───────── */
+const ring = $('ring'), rg = ring.getContext('2d'), wave = $('wave'), wg = wave.getContext('2d');
+function fit(c, g){
+  const d = Math.min(2, devicePixelRatio || 1), r = c.getBoundingClientRect();
+  if(!r.width) return false; c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); g.setTransform(d, 0, 0, d, 0, 0); return true;
+}
+let rs = 0, ws = 0;
+function draw(ts){
+  requestAnimationFrame(draw);
+  if(phase !== 'live' && phase !== 'connecting') return;
+  const rr = ring.getBoundingClientRect(); if(rr.width !== rs){ fit(ring, rg); rs = rr.width; }
+  const wr = wave.getBoundingClientRect(); if(wr.width !== ws){ fit(wave, wg); ws = wr.width; }
+  const col = document.body.classList.contains('red') ? '#EF4444' : '#10B981';
+  const lr = level(remoteAn), ll = muted ? 0 : level(localAn);
+  lvR += (lr - lvR) * (lr > lvR ? .5 : .12); lvL += (ll - lvL) * (ll > lvL ? .5 : .12);
+  const act = Math.max(lvR, lvL);
+
+  const S = rr.width, c = S / 2, R0 = S * .4;
+  rg.clearRect(0, 0, S, S);
+  const pulse = phase === 'connecting' ? .5 + .5 * Math.sin(ts / 320) : act;
+  rg.lineCap = 'round';
+  // outer pulses driven by voices
+  for(let k = 0; k < 2; k++){
+    const rad = R0 + 8 + k * 9 + pulse * (14 + k * 10) * (k ? lvL + .2 : lvR + .2);
+    rg.beginPath(); rg.arc(c, c, rad, 0, Math.PI * 2);
+    rg.strokeStyle = col; rg.globalAlpha = (k ? .14 : .22) * (.4 + pulse); rg.lineWidth = 2; rg.stroke();
+  }
+  rg.globalAlpha = 1;
+  rg.beginPath(); rg.arc(c, c, R0, 0, Math.PI * 2); rg.strokeStyle = 'rgba(255,255,255,.07)'; rg.lineWidth = 7; rg.stroke();
+  if(phase === 'live'){
+    const frac = Math.max(0, Math.min(1, (endAt - Date.now()) / CALL_MS));
+    rg.save(); rg.shadowColor = col; rg.shadowBlur = 12 + act * 26; rg.strokeStyle = col; rg.lineWidth = 7 + act * 3;
+    rg.beginPath(); rg.arc(c, c, R0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); rg.stroke(); rg.restore();
+  } else {
+    const a = ts / 500; rg.strokeStyle = col; rg.lineWidth = 7;
+    rg.beginPath(); rg.arc(c, c, R0, a, a + 1.2); rg.stroke();
+  }
+
+  // waveform
+  const W = wr.width, H = wr.height; wg.clearRect(0, 0, W, H);
+  const drawLine = (an, alpha, amp) => {
+    wg.beginPath(); wg.strokeStyle = col; wg.globalAlpha = alpha; wg.lineWidth = 2; wg.lineJoin = 'round';
+    for(let i = 0; i < 128; i++){
+      const x = i / 127 * W, v = an ? (an.buf[Math.floor(i / 127 * (an.buf.length - 1))] - 128) / 128 : 0;
+      const y = H / 2 + v * (H / 2 - 3) * amp; i ? wg.lineTo(x, y) : wg.moveTo(x, y);
+    }
+    wg.stroke();
+  };
+  drawLine(remoteAn, .95, 1.6); if(!muted) drawLine(localAn, .35, 1.6); wg.globalAlpha = 1;
+}
+requestAnimationFrame(draw);
+
+/* ───────── lifecycle ───────── */
+window.addEventListener('pagehide', () => {
+  try{
+    if(room){ navigator.sendBeacon('/api/signal', new Blob([JSON.stringify({ action: 'signal', clientId: cid, to: room.partner, roomId: room.id, msg: { type: 'end', reason: 'end' } })], { type: 'application/json' })); }
+    navigator.sendBeacon('/api/signal', new Blob([JSON.stringify({ action: 'leave', clientId: cid })], { type: 'application/json' }));
+  }catch{}
+});
+
+show('idle');
+pollLoop();      // first heartbeat fires immediately on page load
+})();
+</script>
+</body>
+</html>
