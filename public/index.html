@@ -545,11 +545,15 @@ $('micRetry').onclick = startFlow;
 function openExternal(){
   const full = location.href;
   if(IS_ANDROID){
-    try{ window.open(full, '_blank', 'noopener'); }catch{}
-    location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(full)};end`;
+    const intentUrl = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(full)};end`;
+    const a = document.createElement('a');
+    a.href = intentUrl;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   } else {
-    try{ window.open(full, '_blank', 'noopener'); }catch{}
-    toast(IS_IOS ? 'Tap ••• or Share → “Open in Safari”.' : 'Copy the link and open it in your browser.', 4200);
+    toast(IS_IOS ? 'Tap the ••• or Share icon → “Open in Safari”.' : 'Copy the link and paste it into Chrome.', 4200);
   }
 }
 function showMicBlocked(err){
