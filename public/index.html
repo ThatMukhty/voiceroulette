@@ -23,7 +23,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:14p
   border:1px solid rgba(16,185,129,.35);color:#b8f3d9;border-radius:999px;padding:7px 13px;background:rgba(16,185,129,.07)}
 .pill i{width:8px;height:8px;border-radius:50%;background:var(--em);box-shadow:0 0 10px var(--em);animation:bl 1.6s infinite}
 @keyframes bl{50%{opacity:.35}}
-main{flex:1;position:relative;min-height:0}
+main{flex:1;position:relative;min-height:0;overflow-y:auto}
 .screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;text-align:center}
 .screen[hidden]{display:none}
 h1{margin:0;font-size:clamp(30px,8vw,46px);font-weight:800;letter-spacing:-.02em;line-height:1.05}
@@ -68,6 +68,7 @@ p.sub{margin:0;color:var(--mute);font-size:15px;line-height:1.5;max-width:360px}
 .card .site{margin-top:18px;padding-top:14px;border-top:1px dashed var(--line);color:#4f6a5e;font-size:11px;letter-spacing:.18em}
 .row{display:flex;gap:10px;width:min(92vw,360px)}
 .row .btn{flex:1}
+#diag{margin-top:14px;font-family:var(--mono);font-size:10px;color:#5b7367;word-break:break-word;line-height:1.5}
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 62px);transform:translate(-50%,-12px);background:#0b1510;
   border:1px solid rgba(16,185,129,.4);color:#b8f3d9;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;
   transition:.25s;z-index:20;max-width:88vw;text-align:center}
@@ -126,14 +127,22 @@ p.sub{margin:0;color:var(--mute);font-size:15px;line-height:1.5;max-width:360px}
     <section id="s-inapp" class="screen" hidden>
       <div class="card warn">
         <div class="tag" style="color:var(--rd)">MIC BLOCKED</div>
-        <p class="sub" id="inappWhy" style="margin:14px auto 0;color:#c9d8d0">This browser didn’t allow microphone access. Open VoiceRoulette in your real browser to talk.</p>
+        <p class="sub" id="inappWhy" style="margin:14px auto 0;color:#c9d8d0">This browser didn’t allow microphone access.</p>
         <p class="sub" id="inappHow" style="margin:10px auto 0;font-size:13px"></p>
+        <div id="diag"></div>
       </div>
       <div class="row">
         <button class="btn go" id="openExt" style="font-size:15px;padding:15px 8px">Open in Chrome / Safari</button>
         <button class="btn em" id="copyLink">Copy Link</button>
       </div>
-      <button class="btn" id="inappBack">Back</button>
+      <div class="row">
+        <button class="btn" id="micRetry">Try Mic Again</button>
+        <button class="btn" id="inappBack">Back</button>
+      </div>
+      <div class="row" id="iosRow" hidden>
+        <button class="btn" id="openSafari">Try Safari</button>
+        <button class="btn" id="openChromeIos">Try Chrome</button>
+      </div>
     </section>
   </main>
 </div>
@@ -486,32 +495,17 @@ $('retry').onclick = () => {
 $('cancel').onclick = () => { api('cancel').catch(() => {}); phase = 'idle'; show('idle'); };
 document.addEventListener('click', () => { if(audio.srcObject && audio.paused) audio.play().catch(() => {}); ctx(); });
 
-/* ───────── START ─────────
-   getUserMedia is called synchronously from the click: no setTimeout, no fetch, nothing awaited before it.
-   The fallback screen is only reachable from the failure paths below. */
-$('start').onclick = async () => {
-  try{ audio.play().catch(() => {}); }catch{}      // unlock playback inside the user gesture
-  try{ ctx(); }catch{}                              // create/resume AudioContext inside the gesture
-
-  if(!localStream){
-    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-      showMicBlocked(null);                         // mediaDevices undefined → real failure
-      return;
-    }
-    try{
-      localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    }catch(err){
-      localStream = null;
-      showMicBlocked(err);                          // getUserMedia actually threw
-      return;
-    }
-    tuneMic(localStream);
-    localAn = mkAn(localStream);
-  }
-  lastPartner = '';
-  enqueue();
-};
-
+/* ───────── MICROPHONE ─────────
+   askMic() calls getUserMedia synchronously: nothing is awaited before it.
+   It also falls back to the OLD callback-style API that some in-app WebViews still expose. */
+function askMic(){
+  const md = navigator.mediaDevices;
+  if(md && md.getUserMedia) return md.getUserMedia({ audio: true });
+  const legacy = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia;
+  if(legacy) return new Promise((res, rej) => legacy.call(navigator, { audio: true }, res, rej));
+  const e = new Error('mediaDevices unavailable'); e.name = 'NoMediaDevices';
+  return Promise.reject(e);
+}
 // Best-effort echo cancellation / noise suppression AFTER the mic is granted
 // (passing these up-front can make some WebViews reject the request).
 function tuneMic(stream){
@@ -521,37 +515,74 @@ function tuneMic(stream){
   }catch{}
 }
 
-/* ───────── mic-failure screen (only ever shown from the catch / undefined paths) ───────── */
+/* ───────── START (also used by "Try Mic Again") ───────── */
+async function startFlow(){
+  try{ audio.play().catch(() => {}); }catch{}      // unlock playback inside the user gesture
+  try{ ctx(); }catch{}                              // create/resume AudioContext inside the gesture
+
+  if(!localStream){
+    try{
+      localStream = await askMic();                 // first real await: the mic prompt is triggered by the tap
+    }catch(err){
+      localStream = null;
+      showMicBlocked(err);                          // the fallback screen is ONLY reachable from here
+      return;
+    }
+    tuneMic(localStream);
+    localAn = mkAn(localStream);
+  }
+  lastPartner = '';
+  enqueue();
+}
+$('start').onclick = startFlow;
+$('micRetry').onclick = startFlow;
+
+/* ───────── mic-failure screen (only ever shown from the catch path) ───────── */
+function openExternal(){
+  const full = location.href;
+  if(IS_ANDROID){
+    location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(full)};end`;
+  } else {
+    try{ window.open(full, '_blank'); }catch{}
+    toast(IS_IOS ? 'Tap Share or ••• then “Open in Safari”.' : 'Copy the link and open it in your browser.', 4200);
+  }
+}
 function showMicBlocked(err){
-  const name = err && err.name ? err.name : '';
-  let why, how;
-  if(!err){
+  const name = (err && err.name) ? err.name : 'UnknownError';
+  let why;
+  if(name === 'NoMediaDevices'){
     why = 'This browser doesn’t let web pages use the microphone. Open VoiceRoulette in your real browser to talk.';
   } else if(name === 'NotFoundError' || name === 'DevicesNotFoundError'){
-    why = 'No microphone was found on this device. Plug one in or check your device settings, then try again.';
+    why = 'No microphone was found on this device. Check your device settings, then try again.';
   } else if(name === 'NotReadableError' || name === 'TrackStartError'){
     why = 'Your microphone is being used by another app. Close it and try again.';
   } else if(IN_APP){
     why = 'This in-app browser blocked microphone access. Open VoiceRoulette in your real browser to talk.';
   } else {
-    why = 'Microphone access was blocked. Allow the microphone for this site in your browser settings, then tap Back and START again. Or open the link in another browser.';
+    why = 'Microphone access was blocked. Allow the microphone for this site in your browser settings and tap Try Mic Again, or open the link in another browser.';
   }
-  how = IS_IOS
-    ? 'On iPhone: tap the Share or ••• menu, then choose “Open in Safari”. Or copy the link and paste it into Safari.'
-    : IS_ANDROID ? 'Tap the button below to jump to Chrome, or copy the link and paste it into your browser.'
+  const how = IS_IOS
+    ? 'On iPhone: tap the Share or ••• menu and choose “Open in Safari”, or copy the link and paste it into Safari.'
+    : IS_ANDROID ? 'Tap “Open in Chrome / Safari” below, or copy the link and paste it into your browser.'
     : 'Copy the link and paste it into Chrome, Safari or Edge.';
   $('inappWhy').textContent = why;
   $('inappHow').textContent = how;
+  $('diag').textContent = [name, 'secure:' + !!window.isSecureContext, 'rtc:' + !!window.RTCPeerConnection, IN_APP ? 'in-app' : 'browser'].join(' · ');
+  $('iosRow').hidden = !IS_IOS;
   phase = 'inapp';
   show('inapp');
-}
-$('openExt').onclick = () => {
-  if(IS_ANDROID){
-    location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
-  } else {
-    window.open(location.href, '_blank');
-    toast(IS_IOS ? 'Tap Share or ••• then “Open in Safari”.' : 'Copy the link and open it in your browser.', 4200);
+
+  // Android inside X: try to jump to Chrome automatically, once per session.
+  if(IS_ANDROID && IN_APP){
+    let done = false;
+    try{ done = sessionStorage.getItem('vr_jumped') === '1'; sessionStorage.setItem('vr_jumped', '1'); }catch{}
+    if(!done) setTimeout(openExternal, 700);
   }
+}
+$('openExt').onclick = openExternal;
+$('openSafari').onclick = () => { location.href = 'x-safari-' + location.href; };   // best effort, not every app allows it
+$('openChromeIos').onclick = () => {                                                // best effort, needs Chrome installed
+  location.href = location.href.replace(/^https:/, 'googlechromes:').replace(/^http:/, 'googlechrome:');
 };
 $('copyLink').onclick = async () => {
   try{ await navigator.clipboard.writeText(location.href); }
