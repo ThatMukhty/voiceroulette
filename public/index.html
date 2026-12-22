@@ -139,14 +139,7 @@ p.sub{margin:0;color:var(--mute);font-size:15px;line-height:1.5;max-width:360px}
         <button class="btn go" id="openExt" style="font-size:15px;padding:15px 8px">Open in Chrome / Safari</button>
         <button class="btn em" id="copyLink">Copy Link</button>
       </div>
-      <div class="row">
-        <button class="btn" id="micRetry">Try Mic Again</button>
-        <button class="btn" id="inappBack">Back</button>
-      </div>
-      <div class="row" id="iosRow" hidden>
-        <button class="btn" id="openSafari">Try Safari</button>
-        <button class="btn" id="openChromeIos">Try Chrome</button>
-      </div>
+    <button class="btn" id="inappBack" style="width:min(92vw,360px)">Back</button>
     </section>
   </main>
 </div>
@@ -539,7 +532,6 @@ async function startFlow(){
   enqueue();
 }
 $('start').onclick = startFlow;
-$('micRetry').onclick = startFlow;
 
 /* ───────── mic-failure screen (only ever shown from the catch path) ───────── */
 function openExternal(){
@@ -576,23 +568,20 @@ function showMicBlocked(err){
   } else {
     why = 'Microphone access was blocked. Allow the microphone for this site in your browser settings and tap Try Mic Again, or open the link in another browser.';
   }
-  const how = IS_IOS
-    ? 'On iPhone: tap the Share or ••• menu and choose “Open in Safari”, or copy the link and paste it into Safari.'
-    : IS_ANDROID ? 'Tap “Open in Chrome / Safari” below, or copy the link and paste it into your browser.'
+ const how = IS_IOS
+    ? 'Tap the ••• or Share icon at the bottom of X and select “Open in Safari” (or copy the link and paste it into Safari).'
+    : IS_ANDROID ? 'Tap the ⋮ menu right next to voiceroulette.xyz at the bottom of X and select “Open in Chrome” (or copy the link and paste it into Chrome).'
     : 'Copy the link and paste it into Chrome, Safari or Edge.';
   $('inappWhy').textContent = why;
   $('inappHow').textContent = how;
   $('diag').textContent = [name, 'secure:' + !!window.isSecureContext, 'rtc:' + !!window.RTCPeerConnection, IN_APP ? 'in-app' : 'browser'].join(' · ');
-  $('iosRow').hidden = !IS_IOS;
   phase = 'inapp';
   show('inapp');
+  toast(how, 10000);
 // Don't auto-redirect inside X; let the user tap "Open in Chrome / Safari" or "Try Mic Again".
 }
 $('openExt').onclick = openExternal;
-$('openSafari').onclick = () => { location.href = 'x-safari-' + location.href; };   // best effort, not every app allows it
-$('openChromeIos').onclick = () => {                                                // best effort, needs Chrome installed
-  location.href = location.href.replace(/^https:/, 'googlechromes:').replace(/^http:/, 'googlechrome:');
-};
+
 $('copyLink').onclick = async () => {
   try{ await navigator.clipboard.writeText(location.href); }
   catch{ const t = document.createElement('textarea'); t.value = location.href; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); }catch{} t.remove(); }
