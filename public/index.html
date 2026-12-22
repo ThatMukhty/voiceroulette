@@ -545,15 +545,18 @@ $('micRetry').onclick = startFlow;
 function openExternal(){
   const full = location.href;
   if(IS_ANDROID){
-    const intentUrl = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(full)};end`;
-    const a = document.createElement('a');
-    a.href = intentUrl;
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    try{
+      const a = document.createElement('a');
+      a.href = full;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }catch{}
+    toast('Tap ⋮ next to voiceroulette.xyz → "Open in Chrome"', 4200);
   } else {
-    toast(IS_IOS ? 'Tap the ••• or Share icon → “Open in Safari”.' : 'Copy the link and paste it into Chrome.', 4200);
+    toast(IS_IOS ? 'Tap ••• or Share → “Open in Safari”.' : 'Copy the link and paste it into Chrome.', 4200);
   }
 }
 function showMicBlocked(err){
