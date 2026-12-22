@@ -126,7 +126,7 @@ p.sub{margin:0;color:var(--mute);font-size:15px;line-height:1.5;max-width:360px}
     <section id="s-inapp" class="screen" hidden>
       <div class="card warn">
         <div class="tag" style="color:var(--rd)">MIC BLOCKED</div>
-        <p class="sub" style="margin:14px auto 0;color:#c9d8d0">This in-app browser won’t allow microphone access. Open VoiceRoulette in your real browser to talk.</p>
+        <p class="sub" id="inappWhy" style="margin:14px auto 0;color:#c9d8d0">This browser didn’t allow microphone access. Open VoiceRoulette in your real browser to talk.</p>
         <p class="sub" id="inappHow" style="margin:10px auto 0;font-size:13px"></p>
       </div>
       <div class="row">
@@ -148,6 +148,7 @@ const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CALL_MS = 90000, EXT_MS = 120000, MIN_SHARE_MS = 30000;
 const UA = navigator.userAgent;
+// Used ONLY to word the message inside the mic-failure screen. It never blocks or gates anything.
 const IN_APP = /Twitter|FBAN|FBAV|Instagram|\bX\/\d/.test(UA);
 const IS_ANDROID = /Android/i.test(UA), IS_IOS = /iPhone|iPad|iPod/i.test(UA);
 const FALLBACK_ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
@@ -205,17 +206,22 @@ function getIce(){
 }
 getIce();
 
-/* ───────── audio / analysers ───────── */
+/* ───────── audio / analysers (never allowed to break a call) ───────── */
 function ctx(){
-  if(!actx){ const AC = window.AudioContext || window.webkitAudioContext; actx = new AC(); }
-  if(actx.state !== 'running') actx.resume().catch(() => {});
-  return actx;
+  try{
+    if(!actx){ const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return null; actx = new AC(); }
+    if(actx.state !== 'running') actx.resume().catch(() => {});
+    return actx;
+  }catch{ return null; }
 }
 function mkAn(stream){
-  const c = ctx(), a = c.createAnalyser(); a.fftSize = 512; a.smoothingTimeConstant = .5;
-  const s = c.createMediaStreamSource(stream); s.connect(a); a.src = s; a.buf = new Uint8Array(a.fftSize); return a;
+  try{
+    const c = ctx(); if(!c) return null;
+    const a = c.createAnalyser(); a.fftSize = 512; a.smoothingTimeConstant = .5;
+    const s = c.createMediaStreamSource(stream); s.connect(a); a.src = s; a.buf = new Uint8Array(a.fftSize); return a;
+  }catch{ return null; }
 }
-function killAn(a){ if(a){ try{ a.src.disconnect(); }catch{} } }
+function killAn(a){ if(a && a.src){ try{ a.src.disconnect(); }catch{} } }
 function level(an){
   if(!an) return 0; an.getByteTimeDomainData(an.buf); let s = 0;
   for(let i = 0; i < an.buf.length; i++){ const x = (an.buf[i] - 128) / 128; s += x * x; }
@@ -425,7 +431,6 @@ function endCall(reason, notify){
     sendSig(msg);
   }
   const wasLive = phase === 'live';
-  setTimeout(() => {}, 0);
   finishCall({ reason, dur, partner, ext, wasLive });
 }
 function remoteEnded(reason){
@@ -481,34 +486,63 @@ $('retry').onclick = () => {
 $('cancel').onclick = () => { api('cancel').catch(() => {}); phase = 'idle'; show('idle'); };
 document.addEventListener('click', () => { if(audio.srcObject && audio.paused) audio.play().catch(() => {}); ctx(); });
 
-/* ───────── START ───────── */
+/* ───────── START ─────────
+   getUserMedia is called synchronously from the click: no setTimeout, no fetch, nothing awaited before it.
+   The fallback screen is only reachable from the failure paths below. */
 $('start').onclick = async () => {
-  audio.play().catch(() => {});      // unlock inside the user gesture
-  ctx();
+  try{ audio.play().catch(() => {}); }catch{}      // unlock playback inside the user gesture
+  try{ ctx(); }catch{}                              // create/resume AudioContext inside the gesture
+
   if(!localStream){
-    try{
-      if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nomedia');
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
-    }catch(e){
-      if(IN_APP || !navigator.mediaDevices){ showInApp(); }
-      else toast(e && e.name === 'NotFoundError' ? 'No microphone found.' : 'Microphone blocked. Allow it in your browser’s site settings, then tap START again.', 4200);
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      showMicBlocked(null);                         // mediaDevices undefined → real failure
       return;
     }
+    try{
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }catch(err){
+      localStream = null;
+      showMicBlocked(err);                          // getUserMedia actually threw
+      return;
+    }
+    tuneMic(localStream);
     localAn = mkAn(localStream);
   }
   lastPartner = '';
   enqueue();
 };
 
-/* ───────── in-app browser card ───────── */
-function showInApp(){
-  phase = 'inapp';
-  $('inappHow').textContent = IS_IOS
+// Best-effort echo cancellation / noise suppression AFTER the mic is granted
+// (passing these up-front can make some WebViews reject the request).
+function tuneMic(stream){
+  try{
+    const t = stream.getAudioTracks()[0];
+    if(t && t.applyConstraints) t.applyConstraints({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }).catch(() => {});
+  }catch{}
+}
+
+/* ───────── mic-failure screen (only ever shown from the catch / undefined paths) ───────── */
+function showMicBlocked(err){
+  const name = err && err.name ? err.name : '';
+  let why, how;
+  if(!err){
+    why = 'This browser doesn’t let web pages use the microphone. Open VoiceRoulette in your real browser to talk.';
+  } else if(name === 'NotFoundError' || name === 'DevicesNotFoundError'){
+    why = 'No microphone was found on this device. Plug one in or check your device settings, then try again.';
+  } else if(name === 'NotReadableError' || name === 'TrackStartError'){
+    why = 'Your microphone is being used by another app. Close it and try again.';
+  } else if(IN_APP){
+    why = 'This in-app browser blocked microphone access. Open VoiceRoulette in your real browser to talk.';
+  } else {
+    why = 'Microphone access was blocked. Allow the microphone for this site in your browser settings, then tap Back and START again. Or open the link in another browser.';
+  }
+  how = IS_IOS
     ? 'On iPhone: tap the Share or ••• menu, then choose “Open in Safari”. Or copy the link and paste it into Safari.'
     : IS_ANDROID ? 'Tap the button below to jump to Chrome, or copy the link and paste it into your browser.'
     : 'Copy the link and paste it into Chrome, Safari or Edge.';
+  $('inappWhy').textContent = why;
+  $('inappHow').textContent = how;
+  phase = 'inapp';
   show('inapp');
 }
 $('openExt').onclick = () => {
