@@ -83,11 +83,15 @@ p.sub{margin:0;color:var(--mute);font-size:15px;line-height:1.5;max-width:360px}
     <div class="pill" id="pill"><i></i><span id="onlineTxt">… ONLINE</span></div>
   </header>
   <main>
-    <section id="s-idle" class="screen">
+   <section id="s-idle" class="screen">
       <h1>Talk to a<br><span>stranger.</span></h1>
-      <p class="sub">90 seconds. Voice only. No accounts, no video, no recordings. If you both want more, extend.</p>
+      <p class="sub">90 seconds. Voice only. No accounts, no recordings. If you both vibe, extend.</p>
       <button class="btn go" id="start">START</button>
-      <div class="hint">18+ only. Be kind. Audio travels peer-to-peer and is never recorded.</div>
+      <div class="hint" id="idleHint">18+ only · P2P audio, never recorded</div>
+      <div class="row" id="inappQuick" hidden style="margin-top:4px">
+        <button class="btn em" id="quickExt" style="font-size:13px;padding:11px 10px">Open in Chrome / Safari</button>
+        <button class="btn" id="quickCopy" style="font-size:13px;padding:11px 10px">Copy Link</button>
+      </div>
     </section>
 
     <section id="s-queue" class="screen" hidden>
@@ -541,10 +545,11 @@ $('micRetry').onclick = startFlow;
 function openExternal(){
   const full = location.href;
   if(IS_ANDROID){
+    try{ window.open(full, '_blank', 'noopener'); }catch{}
     location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(full)};end`;
   } else {
-    try{ window.open(full, '_blank'); }catch{}
-    toast(IS_IOS ? 'Tap Share or ••• then “Open in Safari”.' : 'Copy the link and open it in your browser.', 4200);
+    try{ window.open(full, '_blank', 'noopener'); }catch{}
+    toast(IS_IOS ? 'Tap ••• or Share → “Open in Safari”.' : 'Copy the link and open it in your browser.', 4200);
   }
 }
 function showMicBlocked(err){
@@ -556,7 +561,10 @@ function showMicBlocked(err){
     why = 'No microphone was found on this device. Check your device settings, then try again.';
   } else if(name === 'NotReadableError' || name === 'TrackStartError'){
     why = 'Your microphone is being used by another app. Close it and try again.';
+ } else if(name === 'NotAllowedError' && IN_APP){
+    why = 'X’s in-app browser blocked the mic prompt (NotAllowedError). Tap “Open in Chrome / Safari” to talk, or check X/phone mic permissions.';
   } else if(IN_APP){
+    why = 'This in-app browser blocked microphone access. Open VoiceRoulette in your real browser to talk.';
     why = 'This in-app browser blocked microphone access. Open VoiceRoulette in your real browser to talk.';
   } else {
     why = 'Microphone access was blocked. Allow the microphone for this site in your browser settings and tap Try Mic Again, or open the link in another browser.';
@@ -571,13 +579,7 @@ function showMicBlocked(err){
   $('iosRow').hidden = !IS_IOS;
   phase = 'inapp';
   show('inapp');
-
-  // Android inside X: try to jump to Chrome automatically, once per session.
-  if(IS_ANDROID && IN_APP){
-    let done = false;
-    try{ done = sessionStorage.getItem('vr_jumped') === '1'; sessionStorage.setItem('vr_jumped', '1'); }catch{}
-    if(!done) setTimeout(openExternal, 700);
-  }
+// Don't auto-redirect inside X; let the user tap "Open in Chrome / Safari" or "Try Mic Again".
 }
 $('openExt').onclick = openExternal;
 $('openSafari').onclick = () => { location.href = 'x-safari-' + location.href; };   // best effort, not every app allows it
@@ -651,6 +653,12 @@ window.addEventListener('pagehide', () => {
   }catch{}
 });
 
+if (IN_APP) {
+  $('idleHint').textContent = 'X browser sometimes blocks mics — if START fails, tap below:';
+  $('inappQuick').hidden = false;
+  $('quickExt').onclick = openExternal;
+  $('quickCopy').onclick = () => $('copyLink').click();
+}
 show('idle');
 pollLoop();      // first heartbeat fires immediately on page load
 })();
